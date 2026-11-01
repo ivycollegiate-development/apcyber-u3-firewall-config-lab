@@ -1,0 +1,162 @@
+# Firewall Rules — CHT Perimeter Firewall
+# AP Cybersecurity U3 L15 — Firewall Config Lab
+# EDIT THIS FILE to define your rule set
+
+# Aliases (reusable IP/group definitions)
+# Define at least 3 aliases and reference them in rules below
+aliases:
+  - name: "ADMIN_IPS"
+    type: "hosts"
+    description: "Authorized admin workstations (NOC + SOC)"
+    values:
+      - "203.0.113.10"   # NOC admin 1
+      - "203.0.113.11"   # NOC admin 2
+      - "198.51.100.5"   # SOC analyst jump host
+
+  - name: "MALICIOUS_DOMAINS"
+    type: "fqdn"
+    description: "Known APT41 C2 domains (from TWCERT advisory Oct 2026)"
+    values:
+      - "evil-c2.example.com"
+      - "apt41-update.chinacloud.cn"
+      - "telemetry.microsoft-update.org"  # Typosquatting
+
+  - name: "INTERNAL_DNS"
+    type: "hosts"
+    description: "Authorized internal DNS servers"
+    values:
+      - "10.0.0.53"
+      - "10.0.0.54"
+
+  - name: "WEB_SERVERS"
+    type: "network"
+    description: "DMZ web server subnet"
+    values:
+      - "10.10.10.0/24"
+
+  # GeoIP aliases (country codes for blocking)
+  - name: "CN"
+    type: "geoip"
+    description: "China - APT41 origin"
+    values: ["CN"]
+
+  - name: "KP"
+    type: "geoip"
+    description: "North Korea"
+    values: ["KP"]
+
+  - name: "IR"
+    type: "geoip"
+    description: "Iran"
+    values: ["IR"]
+
+  - name: "RU"
+    type: "geoip"
+    description: "Russia"
+    values: ["RU"]
+
+
+# Firewall Rules (ORDER MATTERS: first match wins)
+# Format: [source, destination, protocol, port, action, description, log]
+# source/dest: alias name, "any", or CIDR
+# protocol: tcp, udp, icmp, any
+# port: number, "any", or comma-separated "80,443" or range "1024-65535"
+# action: pass, block, reject
+# log: true/false
+rules:
+  # === 1. SPECIFIC ALLOWS — Management Access (Zero Trust) ===
+  # Admin SSH from authorized IPs only
+  - ["ADMIN_IPS", "any", "tcp", 22, "pass", "Admin SSH from authorized IPs only", true]
+
+  # Admin HTTPS to management interfaces
+  - ["ADMIN_IPS", "any", "tcp", 443, "pass", "Admin HTTPS to management interfaces", true]
+
+  # === 2. SPECIFIC ALLOWS — DNS (Split Horizon) ===
+  # Internal DNS queries (UDP)
+  - ["any", "INTERNAL_DNS", "udp", 53, "pass", "Internal DNS queries (UDP)", false]
+
+  # Internal DNS zone transfers (TCP)
+  - ["any", "INTERNAL_DNS", "tcp", 53, "pass", "Internal DNS zone transfers (TCP)", true]
+
+  # === 3. SPECIFIC ALLOWS — Web Traffic (LAN → DMZ) ===
+  # HTTP to DMZ web servers
+  - ["any", "WEB_SERVERS", "tcp", 80, "pass", "HTTP to DMZ web servers", false]
+
+  # HTTPS to DMZ web servers
+  - ["any", "WEB_SERVERS", "tcp", 443, "pass", "HTTPS to DMZ web servers", false]
+
+  # === 4. THREAT INTEL BLOCKS — Malicious Domains (Sinkhole) ===
+  # Block DNS to malicious domains
+  - ["any", "MALICIOUS_DOMAINS", "udp", 53, "block", "Block APT41 C2 domains (DNS)", true]
+
+  # Block HTTPS to malicious domains
+  - ["any", "MALICIOUS_DOMAINS", "tcp", 443, "block", "Block APT41 C2 domains (HTTPS)", true]
+
+  # Block HTTP to malicious domains
+  - ["any", "MALICIOUS_DOMAINS", "tcp", 80, "block", "Block APT41 C2 domains (HTTP)", true]
+
+  # Block any protocol to malicious domains
+  - ["any", "MALICIOUS_DOMAINS", "any", "any", "block", "Block APT41 C2 domains (any)", true]
+
+  # === 5. THREAT INTEL BLOCKS — GeoIP (High-Risk Countries) ===
+  - ["any", "CN", "any", "any", "block", "Block China (CN) - APT41 origin", true]
+  - ["any", "KP", "any", "any", "block", "Block North Korea (KP)", true]
+  - ["any", "IR", "any", "any", "block", "Block Iran (IR)", true]
+  - ["any", "RU", "any", "any", "block", "Block Russia (RU)", true]
+
+  # === 6. INSECURE PROTOCOL BLOCKS ===
+  # Block all other SSH (non-admin)
+  - ["any", "any", "tcp", 22, "block", "Block all other SSH (brute force)", true]
+
+  # Block Telnet (cleartext)
+  - ["any", "any", "tcp", 23, "block", "Block Telnet (insecure)", true]
+
+  # Block SMB/NetBIOS (lateral movement)
+  - ["any", "any", "tcp", "139,445", "block", "Block SMB/NetBIOS (TCP)", true]
+  - ["any", "any", "udp", "137,138", "block", "Block NetBIOS (UDP)", true]
+
+  # Block RDP (brute force target)
+  - ["any", "any", "tcp", 3389, "block", "Block RDP (insecure)", true]
+
+  # === 7. MALWARE/C2 PORT BLOCKS ===
+  - ["any", "any", "tcp", "4444,5555,6666,7777,8888,9999", "block", "Block common C2/malware ports", true]
+
+  # === 8. DEFAULT DENY (Catch-all) ===
+  - ["any", "any", "any", "any", "block", "Default deny all", true]
+
+
+# Test Cases — DO NOT EDIT THIS SECTION
+# These are the 32 test cases the simulator validates against
+test_cases:
+  - {id: "TC-01", src: "203.0.113.10", dst: "10.0.0.1", proto: "tcp", port: 22, expected: "pass", desc: "Admin SSH from NOC-1"}
+  - {id: "TC-02", src: "203.0.113.11", dst: "10.0.0.1", proto: "tcp", port: 22, expected: "pass", desc: "Admin SSH from NOC-2"}
+  - {id: "TC-03", src: "198.51.100.5", dst: "10.0.0.1", proto: "tcp", port: 22, expected: "pass", desc: "Admin SSH from SOC jump"}
+  - {id: "TC-04", src: "203.0.113.10", dst: "10.0.0.1", proto: "tcp", port: 443, expected: "pass", desc: "Admin HTTPS from NOC-1"}
+  - {id: "TC-05", src: "198.51.100.5", dst: "10.0.0.1", proto: "tcp", port: 443, expected: "pass", desc: "Admin HTTPS from SOC"}
+  - {id: "TC-06", src: "10.20.1.100", dst: "10.0.0.53", proto: "udp", port: 53, expected: "pass", desc: "Internal DNS query (UDP)"}
+  - {id: "TC-07", src: "10.20.1.100", dst: "10.0.0.54", proto: "tcp", port: 53, expected: "pass", desc: "Internal DNS zone xfer (TCP)"}
+  - {id: "TC-08", src: "10.20.1.100", dst: "10.0.0.53", proto: "tcp", port: 53, expected: "pass", desc: "Internal DNS TCP fallback"}
+  - {id: "TC-09", src: "10.20.1.50", dst: "10.10.10.10", proto: "tcp", port: 80, expected: "pass", desc: "LAN → DMZ HTTP"}
+  - {id: "TC-10", src: "10.20.1.50", dst: "10.10.10.10", proto: "tcp", port: 443, expected: "pass", desc: "LAN → DMZ HTTPS"}
+  - {id: "TC-11", src: "10.20.1.51", dst: "10.10.10.11", proto: "tcp", port: 80, expected: "pass", desc: "LAN → DMZ HTTP (2)"}
+  - {id: "TC-12", src: "10.20.1.51", dst: "10.10.10.11", proto: "tcp", port: 443, expected: "pass", desc: "LAN → DMZ HTTPS (2)"}
+  - {id: "TC-13", src: "10.20.1.100", dst: "evil-c2.example.com", proto: "udp", port: 53, expected: "block", desc: "Malicious domain DNS"}
+  - {id: "TC-14", src: "10.20.1.100", dst: "apt41-update.chinacloud.cn", proto: "tcp", port: 443, expected: "block", desc: "Malicious domain HTTPS"}
+  - {id: "TC-15", src: "10.20.1.100", dst: "telemetry.microsoft-update.org", proto: "tcp", port: 80, expected: "block", desc: "Typosquatting domain"}
+  - {id: "TC-16", src: "10.20.1.100", dst: "evil-c2.example.com", proto: "tcp", port: 443, expected: "block", desc: "Malicious domain C2"}
+  - {id: "TC-17", src: "10.20.1.100", dst: "42.1.2.3", proto: "tcp", port: 443, expected: "block", desc: "GeoIP: China (CN)"}
+  - {id: "TC-18", src: "10.20.1.100", dst: "175.4.5.6", proto: "tcp", port: 80, expected: "block", desc: "GeoIP: China (CN)"}
+  - {id: "TC-19", src: "10.20.1.100", dst: "203.7.8.9", proto: "tcp", port: 443, expected: "block", desc: "GeoIP: North Korea (KP)"}
+  - {id: "TC-20", src: "10.20.1.100", dst: "203.10.11.12", proto: "tcp", port: 443, expected: "block", desc: "GeoIP: Iran (IR)"}
+  - {id: "TC-21", src: "10.20.1.100", dst: "203.13.14.15", proto: "tcp", port: 443, expected: "block", desc: "GeoIP: Russia (RU)"}
+  - {id: "TC-22", src: "203.0.113.99", dst: "10.0.0.1", proto: "tcp", port: 22, expected: "block", desc: "SSH brute force (non-admin)"}
+  - {id: "TC-23", src: "198.51.100.99", dst: "10.0.0.1", proto: "tcp", port: 22, expected: "block", desc: "SSH brute force (non-admin)"}
+  - {id: "TC-24", src: "192.0.2.50", dst: "10.0.0.1", proto: "tcp", port: 22, expected: "block", desc: "SSH brute force (non-admin)"}
+  - {id: "TC-25", src: "10.20.1.100", dst: "10.0.0.1", proto: "tcp", port: 23, expected: "block", desc: "Telnet to mgmt"}
+  - {id: "TC-26", src: "10.20.1.100", dst: "10.20.1.50", proto: "tcp", port: 445, expected: "block", desc: "SMB lateral movement"}
+  - {id: "TC-27", src: "10.20.1.100", dst: "10.20.1.50", proto: "tcp", port: 3389, expected: "block", desc: "RDP lateral movement"}
+  - {id: "TC-28", src: "10.20.1.100", dst: "10.20.1.50", proto: "udp", port: 137, expected: "block", desc: "NetBIOS"}
+  - {id: "TC-29", src: "10.20.1.100", dst: "10.20.1.50", proto: "tcp", port: 4444, expected: "block", desc: "Malware port (Metasploit)"}
+  - {id: "TC-30", src: "10.20.1.100", dst: "10.20.1.50", proto: "tcp", port: 5555, expected: "block", desc: "Malware port (ADB)"}
+  - {id: "TC-31", src: "10.20.1.100", dst: "10.20.1.50", proto: "tcp", port: 6666, expected: "block", desc: "Malware port (C2)"}
+  - {id: "TC-32", src: "10.20.1.100", dst: "8.8.8.8", proto: "udp", port: 53, expected: "block", desc: "External DNS (tunnel prevention)"}

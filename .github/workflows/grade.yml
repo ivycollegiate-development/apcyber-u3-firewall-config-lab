@@ -1,0 +1,154 @@
+name: Grade Firewall Config Lab
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  grade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install pyyaml --quiet
+
+      - name: Validate firewall_rules.yaml exists
+        run: |
+          if [ ! -f firewall_rules.yaml ]; then
+            echo "::error::firewall_rules.yaml not found."
+            exit 1
+          fi
+          echo "✓ firewall_rules.yaml exists"
+
+      - name: Validate firewall_rules.yaml structure
+        run: |
+          python3 << 'EOF'
+          import yaml
+          import sys
+
+          with open("firewall_rules.yaml", 'r') as f:
+              data = yaml.safe_load(f)
+
+          if "aliases" not in data:
+              print("::error::Missing 'aliases' section")
+              sys.exit(1)
+
+          if "rules" not in data:
+              print("::error::Missing 'rules' section")
+              sys.exit(1)
+
+          if "test_cases" not in data:
+              print("::error::Missing 'test_cases' section (do not edit)")
+              sys.exit(1)
+
+          aliases = data["aliases"]
+          rules = data["rules"]
+          test_cases = data["test_cases"]
+
+          print(f"✓ Aliases defined: {len(aliases)}")
+          print(f"✓ Rules defined: {len(rules)}")
+          print(f"✓ Test cases: {len(test_cases)}")
+
+          # Check at least 3 aliases
+          if len(aliases) < 3:
+              print(f"::error::Need at least 3 aliases, got {len(aliases)}")
+              sys.exit(1)
+
+          # Check no "pass any any any any" before default deny
+          for i, rule in enumerate(rules):
+              src, dst, proto, port, action, desc, log = rule
+              if action == "pass" and src == "any" and dst == "any" and proto == "any" and port == "any":
+                  # Check if it's the last rule (default deny should be last)
+                  if i < len(rules) - 1:
+                      print(f"::error::Rule {i+1} is 'pass any any any any' but not the last rule — bypasses all blocks")
+                      sys.exit(1)
+
+          print("✓ Structure validation passed")
+          EOF
+
+      - name: Run firewall simulator
+        run: |
+          python3 firewall_sim.py
+
+      - name: Verify firewall_results.csv exists
+        run: |
+          if [ ! -f firewall_results.csv ]; then
+            echo "::error::firewall_results.csv not found. Run the simulator first."
+            exit 1
+          fi
+          echo "✓ firewall_results.csv exists"
+
+      - name: Validate all 32 test cases PASS
+        run: |
+          python3 << 'EOF'
+          import pandas as pd
+          import sys
+
+          df = pd.read_csv("firewall_results.csv")
+
+          # Check we have 32 rows
+          if len(df) != 32:
+              print(f"::error::Expected 32 test cases, got {len(df)}")
+              sys.exit(1)
+
+          print(f"✓ 32 test cases present")
+
+          # Check all PASS
+          failed = df[df["result"] == "FAIL"]
+          if len(failed) > 0:
+              print(f"::error::{len(failed)} test cases FAILED:")
+              for _, row in failed.iterrows():
+                  print(f"  {row['test_id']}: {row['src_ip']} → {row['dst_ip']} {row['protocol']}/{row['port']} = {row['actual']} (expected {row['expected']})")
+              sys.exit(1)
+
+          print("✓ All 32 test cases PASS")
+          EOF
+
+      - name: Verify RULE_JUSTIFICATION.md exists and word count
+        run: |
+          if [ ! -f RULE_JUSTIFICATION.md ]; then
+            echo "::error::RULE_JUSTIFICATION.md not found."
+            exit 1
+          fi
+          WORD_COUNT=$(wc -w < RULE_JUSTIFICATION.md)
+          if [ $WORD_COUNT -lt 300 ] || [ $WORD_COUNT -gt 500 ]; then
+            echo "::error::RULE_JUSTIFICATION.md must be 300-500 words (got $WORD_COUNT)"
+            exit 1
+          fi
+          echo "✓ RULE_JUSTIFICATION.md exists ($WORD_COUNT words)"
+
+      - name: Summary
+        run: |
+          echo "### Grading Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          python3 << 'EOF'
+          import pandas as pd
+          df = pd.read_csv("firewall_results.csv")
+          print(f"- **Test cases:** 32/32 PASS") >> $GITHUB_STEP_SUMMARY
+          print(f"- **Rules defined:** $(grep -c '^  - \[' firewall_rules.yaml)") >> $GITHUB_STEP_SUMMARY
+          print(f"- **Aliases defined:** $(grep -c 'name:' firewall_rules.yaml | head -1)") >> $GITHUB_STEP_SUMMARY
+          wc=$(wc -w < RULE_JUSTIFICATION.md)
+          print(f"- **Rule justification:** {wc} words") >> $GITHUB_STEP_SUMMARY
+          EOF
+          cat $GITHUB_STEP_SUMMARY
+
+      - name: Upload results artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firewall-results
+          path: firewall_results.csv
+          retention-days: 30
