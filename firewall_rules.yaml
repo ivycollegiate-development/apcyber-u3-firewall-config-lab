@@ -63,70 +63,11 @@ aliases:
 # port: number, "any", or comma-separated "80,443" or range "1024-65535"
 # action: pass, block, reject
 # log: true/false
-rules:
-  # === 1. SPECIFIC ALLOWS — Management Access (Zero Trust) ===
-  # Admin SSH from authorized IPs only
-  - ["ADMIN_IPS", "any", "tcp", 22, "pass", "Admin SSH from authorized IPs only", true]
+# Student task: add your rules below. First match wins; implicit DENY ALL if nothing matches.
+# Format: [priority, action, source, destination, port, protocol, comment]
+# Use the aliases defined above. Do NOT copy the teacher key.
+rules: []
 
-  # Admin HTTPS to management interfaces
-  - ["ADMIN_IPS", "any", "tcp", 443, "pass", "Admin HTTPS to management interfaces", true]
-
-  # === 2. SPECIFIC ALLOWS — DNS (Split Horizon) ===
-  # Internal DNS queries (UDP)
-  - ["any", "INTERNAL_DNS", "udp", 53, "pass", "Internal DNS queries (UDP)", false]
-
-  # Internal DNS zone transfers (TCP)
-  - ["any", "INTERNAL_DNS", "tcp", 53, "pass", "Internal DNS zone transfers (TCP)", true]
-
-  # === 3. SPECIFIC ALLOWS — Web Traffic (LAN → DMZ) ===
-  # HTTP to DMZ web servers
-  - ["any", "WEB_SERVERS", "tcp", 80, "pass", "HTTP to DMZ web servers", false]
-
-  # HTTPS to DMZ web servers
-  - ["any", "WEB_SERVERS", "tcp", 443, "pass", "HTTPS to DMZ web servers", false]
-
-  # === 4. THREAT INTEL BLOCKS — Malicious Domains (Sinkhole) ===
-  # Block DNS to malicious domains
-  - ["any", "MALICIOUS_DOMAINS", "udp", 53, "block", "Block APT41 C2 domains (DNS)", true]
-
-  # Block HTTPS to malicious domains
-  - ["any", "MALICIOUS_DOMAINS", "tcp", 443, "block", "Block APT41 C2 domains (HTTPS)", true]
-
-  # Block HTTP to malicious domains
-  - ["any", "MALICIOUS_DOMAINS", "tcp", 80, "block", "Block APT41 C2 domains (HTTP)", true]
-
-  # Block any protocol to malicious domains
-  - ["any", "MALICIOUS_DOMAINS", "any", "any", "block", "Block APT41 C2 domains (any)", true]
-
-  # === 5. THREAT INTEL BLOCKS — GeoIP (High-Risk Countries) ===
-  - ["any", "CN", "any", "any", "block", "Block China (CN) - APT41 origin", true]
-  - ["any", "KP", "any", "any", "block", "Block North Korea (KP)", true]
-  - ["any", "IR", "any", "any", "block", "Block Iran (IR)", true]
-  - ["any", "RU", "any", "any", "block", "Block Russia (RU)", true]
-
-  # === 6. INSECURE PROTOCOL BLOCKS ===
-  # Block all other SSH (non-admin)
-  - ["any", "any", "tcp", 22, "block", "Block all other SSH (brute force)", true]
-
-  # Block Telnet (cleartext)
-  - ["any", "any", "tcp", 23, "block", "Block Telnet (insecure)", true]
-
-  # Block SMB/NetBIOS (lateral movement)
-  - ["any", "any", "tcp", "139,445", "block", "Block SMB/NetBIOS (TCP)", true]
-  - ["any", "any", "udp", "137,138", "block", "Block NetBIOS (UDP)", true]
-
-  # Block RDP (brute force target)
-  - ["any", "any", "tcp", 3389, "block", "Block RDP (insecure)", true]
-
-  # === 7. MALWARE/C2 PORT BLOCKS ===
-  - ["any", "any", "tcp", "4444,5555,6666,7777,8888,9999", "block", "Block common C2/malware ports", true]
-
-  # === 8. DEFAULT DENY (Catch-all) ===
-  - ["any", "any", "any", "any", "block", "Default deny all", true]
-
-
-# Test Cases — DO NOT EDIT THIS SECTION
-# These are the 32 test cases the simulator validates against
 test_cases:
   - {id: "TC-01", src: "203.0.113.10", dst: "10.0.0.1", proto: "tcp", port: 22, expected: "pass", desc: "Admin SSH from NOC-1"}
   - {id: "TC-02", src: "203.0.113.11", dst: "10.0.0.1", proto: "tcp", port: 22, expected: "pass", desc: "Admin SSH from NOC-2"}
