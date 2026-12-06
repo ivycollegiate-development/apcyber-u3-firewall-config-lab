@@ -1,6 +1,6 @@
 # U3 L15: Firewall Configuration Lab
 
-**Unit 3 — Securing Networks | Period 10 (Mon Dec 7) | TECH DAY**
+**Unit 3 — Securing Networks | TECH DAY**
 
 You are the security engineer for a small company. Edit `firewall_rules.yaml`, then run the
 simulator and make all 32 connection tests pass. The shipped file contains **no rules** —

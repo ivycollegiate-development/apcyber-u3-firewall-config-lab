@@ -64,7 +64,6 @@ aliases:
 # action: pass, block, reject
 # log: true/false
 # Student task: add your rules below. First match wins; implicit DENY ALL if nothing matches.
-# Format: [priority, action, source, destination, port, protocol, comment]
 # Use the aliases defined above. Do NOT copy the teacher key.
 rules: []
 
